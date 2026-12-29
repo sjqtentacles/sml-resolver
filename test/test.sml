@@ -89,6 +89,15 @@ struct
                      , spec "A" ["2.0.0", "1.0.0"] [("C", "<2.0.0")]
                      , spec "C" cVers [] ])
 
+    val () = section "range edges follow node-semver"
+    val () = checkString "<* matches nothing"
+               ("Conflict: unsatisfiable constraints",
+                show [ spec "A" ["1.0.0"] [("B", "<*")], spec "B" ["1.0.0"] [] ])
+    val () = checkString "space after an operator"
+               ("B@2.0.0, A@1.0.0",
+                show [ spec "A" ["1.0.0"] [("B", ">= 1.0.0")]
+                     , spec "B" ["1.0.0", "2.0.0"] [] ])
+
     val () = section "semver helpers"
     val () = checkString "version round-trip" ("1.2.3", R.versionString (v "1.2.3"))
   in
