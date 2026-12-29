@@ -39,13 +39,19 @@ struct
         fun add (v, acc) = if List.exists (fn x => x = v) acc then acc else v :: acc
       in {name = name, versions = List.rev (List.foldl add [] versions), requires = requires} end
 
+  (* Specs with the same name and the same versions add up their requirements.
+     With different versions it is unclear which list is meant. *)
   fun rejectDuplicates (specs : pkgSpec list) =
       let
+        fun subset (xs, ys) = List.all (fn x => List.exists (fn y => x = y) ys) xs
         fun go ([], _) = ()
-          | go ({name, ...} :: rest, seen) =
-              if List.exists (fn x => x = name) seen
-              then raise Conflict ("duplicate package " ^ name)
-              else go (rest, name :: seen)
+          | go ((s as {name, versions, ...}) :: rest, seen) =
+              case List.find (fn x => #name x = name) seen of
+                  NONE => go (rest, s :: seen)
+                | SOME (first : pkgSpec) =>
+                    if subset (versions, #versions first) andalso subset (#versions first, versions)
+                    then go (rest, seen)
+                    else raise Conflict ("duplicate package " ^ name)
       in go (specs, []) end
 
   fun varsFor specs =

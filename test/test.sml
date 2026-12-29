@@ -79,8 +79,15 @@ struct
     val () = checkString "package listed twice"
                ("Conflict: duplicate package A",
                 show [spec "A" ["1.0.0"] [], spec "A" ["0.5.0"] []])
-    val () = check "package listed twice is NONE from resolveSafe"
-               (R.resolveSafe [spec "A" ["1.0.0"] [], spec "A" ["1.0.0"] []] = NONE)
+    val () = check "and NONE from resolveSafe"
+               (R.resolveSafe [spec "A" ["1.0.0"] [], spec "A" ["1.0.0", "2.0.0"] []] = NONE)
+    val () = checkString "package listed twice with the same versions"
+               ("A@1.0.0", show [spec "A" ["1.0.0"] [], spec "A" ["1.0.0"] []])
+    val () = checkString "requirements of both specs count"
+               ("C@1.5.0, A@2.0.0",
+                show [ spec "A" ["1.0.0", "2.0.0"] [("C", ">=1.0.0")]
+                     , spec "A" ["2.0.0", "1.0.0"] [("C", "<2.0.0")]
+                     , spec "C" cVers [] ])
 
     val () = section "semver helpers"
     val () = checkString "version round-trip" ("1.2.3", R.versionString (v "1.2.3"))
