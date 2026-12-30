@@ -32,6 +32,28 @@ struct
           SOME s => s
         | NONE => raise Conflict ("unknown package " ^ name)
 
+  (* A version listed twice would get one variable but appear twice in the
+     at-most-one clauses, which would then forbid it. *)
+  fun dedupVersions ({name, versions, requires} : pkgSpec) : pkgSpec =
+      let
+        fun add (v, acc) = if List.exists (fn x => x = v) acc then acc else v :: acc
+      in {name = name, versions = List.rev (List.foldl add [] versions), requires = requires} end
+
+  (* Specs with the same name and the same versions add up their requirements.
+     With different versions it is unclear which list is meant. *)
+  fun rejectDuplicates (specs : pkgSpec list) =
+      let
+        fun subset (xs, ys) = List.all (fn x => List.exists (fn y => x = y) ys) xs
+        fun go ([], _) = ()
+          | go ((s as {name, versions, ...}) :: rest, seen) =
+              case List.find (fn x => #name x = name) seen of
+                  NONE => go (rest, s :: seen)
+                | SOME (first : pkgSpec) =>
+                    if subset (versions, #versions first) andalso subset (#versions first, versions)
+                    then go (rest, seen)
+                    else raise Conflict ("duplicate package " ^ name)
+      in go (specs, []) end
+
   fun varsFor specs =
       let
         fun addSpec ({name, versions, ...}, acc) =
@@ -71,8 +93,8 @@ struct
                      val cands = compatibleVersions specs dep range
                      val depVar = fn cv => varId vars (dep, cv)
                    in
-                     if null cands then cs
-                     else (litNeg src :: map (litPos o depVar) cands) :: cs
+                     (* with no candidate this is the unit clause ~src *)
+                     (litNeg src :: map (litPos o depVar) cands) :: cs
                    end)
                 acc requires
             end
@@ -108,28 +130,15 @@ struct
                             if dep = target then range :: acc' else acc')
                          acc requires)
               [] specs
+        (* The highest listed version inside every incoming range. *)
         fun bestFor pkg =
-            let val {versions, ...} = specFor specs pkg
-            in
-              case rangesFor pkg of
-                  [] => lookupVersion assignment pkg
-                | ranges =>
-                    let
-                      fun pickBest (ranges, soFar) =
-                          case ranges of
-                              [] => soFar
-                            | r :: rs =>
-                                (case Semver.maxSatisfying (versions, r) of
-                                     NONE => pickBest (rs, soFar)
-                                   | SOME v =>
-                                       (case soFar of
-                                            NONE => pickBest (rs, SOME v)
-                                          | SOME b =>
-                                              if Semver.gt (v, b)
-                                              then pickBest (rs, SOME v)
-                                              else pickBest (rs, soFar)))
-                    in pickBest (ranges, NONE) end
-            end
+            let
+              val {versions, ...} = specFor specs pkg
+              val ranges = rangesFor pkg
+              fun ok v = List.all (fn r => Semver.satisfies (v, r)) ranges
+              fun higher (v, NONE) = SOME v
+                | higher (v, SOME b) = if Semver.gt (v, b) then SOME v else SOME b
+            in List.foldl higher NONE (List.filter ok versions) end
         fun bump [] acc = rev acc
           | bump (p :: ps) acc =
               case bestFor p of
@@ -137,8 +146,10 @@ struct
                 | SOME v => bump ps ((p, v) :: acc)
       in bump (collectPackages specs) [] end
 
-  fun resolve specs =
+  fun resolve rawSpecs =
       let
+        val () = rejectDuplicates rawSpecs
+        val specs = map dedupVersions rawSpecs
         val vars = varsFor specs
         val pkgNames = collectPackages specs
         fun idsForPkg p =
